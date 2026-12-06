@@ -75,7 +75,38 @@ When a release changes storage or metadata, start the new release on a copy of y
 3. Check the log for errors and warnings.
 4. If you use retention policies, run `zot verify-feature retention` from the new binary against the copy to preview which images the new release would remove. Run it only against a copy: although retention runs in dry-run mode, garbage collection runs for real and deletes orphan blobs. See [Retention policies](retention.md).
 
-## Upgrading
+## Upgrading by migrating to a new registry
+
+If you have the capacity to run a second registry, the safest upgrade does not touch the existing registry at all. Stand up a new zot with the new release and its own storage, copy the content into it with [sync](mirroring.md#migrating-or-updating-a-registry-using-mirroring), switch clients to it, and decommission the old zot only after the new one has proven itself. The old registry stays unchanged throughout, so rolling back means sending clients back to it.
+
+1. **Deploy the new zot** with the new release, separate storage, and your configuration, checked with `zot verify`. Do not point it at the old registry's storage, buckets, or metadata tables.
+2. **Sync from the old zot.** Add a sync registry entry that points at the old zot, with `prefix` set to `**` and a `pollInterval`. Enable `onDemand` as well, so that images not yet copied are fetched when they are first requested. If the old zot requires authentication, give the new zot read access through `credentialsFile`. Periodic sync lists repositories through the catalog, so the account must be able to read `/v2/_catalog`.
+
+    ```json
+    "extensions": {
+      "sync": {
+        "enable": true,
+        "credentialsFile": "/etc/zot/sync-credentials.json",
+        "registries": [{
+          "urls": ["https://old-zot.example.com"],
+          "pollInterval": "1h",
+          "onDemand": true,
+          "content": [{"prefix": "**"}]
+        }]
+      }
+    }
+    ```
+
+    Enable `http.compat` on the new zot if the old one stores Docker-format images.
+
+3. **Compare the registries.** After a full sync pass, compare the catalogs and the tags of important repositories, and pull images from the new zot by digest.
+4. **Cut over.** Stop pushes to the old zot, wait for one more sync pass so that the new zot has the last pushed content, then point clients, DNS, or the load balancer at the new zot.
+5. **Remove the sync entry** from the new zot, so that it stops copying from the old registry.
+6. **Decommission the old zot** after the new one has run in production long enough for you to be confident. Keep its storage, or a backup of it, until then.
+
+Sync copies images, indexes, and attached signatures and referrers. It does not copy data that exists only in the old registry's metadata, such as API keys, user stars and bookmarks, and download statistics, or the configuration files themselves. Copy the configuration and credentials files separately, and ask users to create new API keys on the new registry.
+
+## Upgrading in place
 
 1. Stop zot. In a [scale-out cluster](scaleout.md) or another deployment where several instances share storage, stop all of them. Do not run different releases against the same storage at the same time.
 2. Replace the binary, or change the image tag. Pin a specific release tag rather than `latest`.
@@ -88,5 +119,6 @@ When a release changes storage or metadata, start the new release on a copy of y
 - **If the release supports downgrades**, stop zot, restore the previous binary or image tag, and start it again.
 - **If the release migrated storage and does not support downgrades**, stop zot and restore the backup together with the previous release. Content pushed after the upgrade is lost, so keep the time between upgrade and decision short, or keep clients from pushing until you have decided.
 - To keep content pushed after the upgrade, run a separate instance of the previous release and [sync](mirroring.md) the content into it from the upgraded registry.
+- **If you upgraded by migrating to a new registry**, point clients back at the old zot. Content pushed only to the new zot after the cut-over is not in the old one; sync it back the same way if you need it.
 
 Keep the backup until you are confident that you will not need to roll back.
