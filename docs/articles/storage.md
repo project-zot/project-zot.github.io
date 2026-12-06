@@ -69,15 +69,18 @@ Beginning with v2.1.23, `storage.maxRepoBytes` limits the logical size of each r
 This example sets a 10 GiB limit per repository, not a 10 GiB limit for the entire registry.
 
 - Accounting counts unique manifest, index, config, and layer digests reachable from tagged references. Repeated references to the same digest count once within that repository; sharing physical content across repositories does not merge their quota usage.
-- This is logical accounting, not measured disk usage. Config and layer sizes come from manifest descriptors, including foreign or non-distributable layers that are not stored locally. Untagged content and separately attached signatures or referrers do not contribute to the tag-rooted size.
-- The check runs on manifest push, not blob upload. A push that would increase usage beyond the limit returns `413` with a `DENIED` error whose detail contains `current`, `projected`, and `limit` as byte-count strings. Already-uploaded blobs can still occupy disk until garbage collection removes them.
+- This is logical accounting, not measured disk usage. Config and layer sizes come from manifest descriptors, including foreign or non-distributable layers that are not stored locally. Untagged content does not contribute to the tag-rooted size.
+- Beginning with v2.1.24, signatures and referrers (SBOMs, attestations, and other artifacts) attached to tagged images also count, because garbage collection keeps them as long as their subject. A signature or referrer whose subject is not tagged is not counted until the subject is tagged; the push of the subject is then checked against both.
+- The check runs on manifest push. A push that would increase usage beyond the limit returns `413` with a `DENIED` error whose detail contains `current`, `projected`, and `limit` as byte-count strings.
+- Beginning with v2.1.24, the check also runs on blob upload when the request declares the blob's total size through `Content-Length` or `Content-Range`, so an oversized new blob is rejected before it is stored. Uploads that do not declare a size, such as cross-repository mounts, are checked at manifest push. Already-uploaded blobs can still occupy disk until garbage collection removes them.
+- Beginning with v2.1.24, a manifest that declares a size different from the actual size of a stored blob is rejected, so a manifest cannot understate the size of the content it references.
 - If an existing repository exceeds a newly lowered limit, pushes that do not increase its logical size remain allowed. Reducing logical usage does not immediately reclaim physical storage.
 - Zero or omission disables the quota. A matching `storage.subPaths` entry uses its own `maxRepoBytes` value, including zero; it does not inherit the top-level limit. Changes take effect after restart.
 - If byte-quota accounting is unavailable, the manifest push returns `503`; invalid stored size metadata returns `500`. Check the logs and resolve the metadata or backend problem before retrying.
 
 Quota enforcement uses MetaDB, which zot initializes when quotas are enabled; the search extension need not be enabled. For multiple zot instances sharing metadata, use single-writer cluster routing for repository writes. Independent writers are not atomically coordinated by this quota implementation.
 
-The separate `storage.maxRepos` setting limits the number of repositories. Reaching that limit also rejects a manifest push that would create a new repository with `413`; it does not prevent updates to an existing repository.
+The separate `storage.maxRepos` setting limits the number of repositories. Reaching that limit also rejects a manifest push that would create a new repository with `413`; it does not prevent updates to an existing repository. Beginning with v2.1.24, the blob upload that starts a new repository, including a cross-repository mount, is also rejected at the limit. A repository counts toward the limit once a manifest has been pushed to it. Below the limit, a repository that has received blobs but no manifest is not counted, and garbage collection removes it once its blobs pass the GC delay.
 
 ## Storage backends
 
@@ -313,6 +316,28 @@ By default, if `retention` is not configured, garbage collection deletes all unt
 This delay can be overwritten using a separate setting if `retention` is configured, for more details see the retention configuration article.
 
 If repository metadata is absent, garbage collection skips retention decisions that require that metadata but still rewrites the repository index and removes eligible blobs. A storage listing or existence-check failure aborts the affected collection pass; it is not treated as an empty repository.
+
+In a [scale-out cluster](scaleout.md), beginning with v2.1.24, each member's garbage collection sweep collects only the repositories that hash to it, so members sharing storage no longer collect the same repository at the same time.
+
+### Running garbage collection on demand
+
+Beginning with v2.1.24, admins can start garbage collection of a store, or of a single repository, before the next periodic run is due. The run uses the store's own GC settings, such as `gcDelay` and retention policies. GC must be enabled for the store, and the `search` extension must be enabled, because the endpoint is part of the `mgmt` API.
+
+```bash
+# Collect one repository in the default store
+curl -u admin:password -X POST "http://localhost:8080/v2/_zot/ext/mgmt/gc?store=/&repo=alpine"
+
+# Poll its status
+curl -u admin:password "http://localhost:8080/v2/_zot/ext/mgmt/gc?store=/&repo=alpine"
+```
+
+- `store` is `/` for the default store, otherwise a `subPaths` key.
+- With `repo`, only that repository is collected, immediately. Use this after deleting images from known repositories.
+- Without `repo`, the whole store is swept with the same pacing as a periodic sweep, with a random delay of up to 30 seconds between repositories. A requested sweep can start outside `gcTimeWindow`.
+- A request for a store or repository that is already being collected returns `409`. Retry after the run finishes.
+- The status reports `running` until the run finishes, then `startedAt`, `finishedAt`, and `error` if listing or collecting failed. Repository status is kept in memory until zot restarts or reloads its configuration.
+
+Only users matching `accessControl.adminPolicy`, including its conditions, can use this endpoint. With authentication but without `accessControl`, no user is an admin. Without authentication, anyone can request GC. See the [API reference](../developer-guide/api-reference.md#v2_zotextmgmtgc).
 
 <a name="config-s3"></a>
 

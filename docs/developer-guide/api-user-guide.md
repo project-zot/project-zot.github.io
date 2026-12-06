@@ -109,6 +109,26 @@ To enable the use of API keys, you must set the `apikey` attribute to `true` in 
   }
 ```
 
+#### Limiting API key lifetime
+
+Beginning with v2.1.24, set `apikeyMaxLifetime` to a Go duration, such as `720h`, to cap the lifetime of API keys:
+
+```json
+  "http": {
+    "auth": {
+      "apikey": true,
+      "apikeyMaxLifetime": "720h"
+    }
+  }
+```
+
+- A key created without an expiration date, or with a later one, expires at its creation time plus `apikeyMaxLifetime`. The request is not rejected, so clients that ask for keys without expiry, such as the zot UI, keep working.
+- A key older than `apikeyMaxLifetime` is refused when used, including a key created before the setting was added.
+- The stored key is not changed, so raising or removing the setting makes such a key work again.
+- When the setting is omitted, keys can be created without expiry. A negative value is a configuration error. The setting can be changed by a configuration reload.
+
+An API key keeps the LDAP or OpenID/OIDC groups of the user's last login. Use `apikeyMaxLifetime` to limit how long a key can outlive a group change made at the identity provider. See [Group membership for stored identities](../articles/authn-authz.md#group-membership-for-stored-identities).
+
 #### Creating your API key
 
 Before you can create or revoke an API key, you must first log in using a different authentication mechanism, such as logging in through the zot GUI. When you are logged in, you can create an API key for your identity using the following API command:
@@ -119,7 +139,9 @@ _cURL command example:_
 
     curl -u user:password -X POST http://localhost:8080/zot/auth/apikey -d '{"label": "myAPIKEY", "scopes": ["repo1", "repo2"], "expirationDate": "2023-08-28T17:10:05+03:00"}'
 
-> :pencil2: The scopes and expiration date in this example are optional. By default, an API key has the same permissions as the user who created it.
+> :pencil2: The scopes and expiration date in this example are optional. By default, an API key has the same permissions as the user who created it. The `expirationDate` uses the RFC 3339 format.
+
+> :pencil2: Beginning with v2.1.24, a request authenticated with an API key cannot create API keys, and returns `403`. Otherwise, a key could replace itself before it expired. Create keys from a UI session or with another login method.
 
 _Command output:_
 
@@ -159,7 +181,24 @@ When logged in, you can revoke your own API key with the following API command:
 
 _cURL command example:_
 
-    curl -u user:password -X DELETE http://localhost:8080/v2/zot/auth/apikey?id=46a45ce7-5d92-498a-a9cb-9654b1da3da1
+    curl -u user:password -X DELETE http://localhost:8080/zot/auth/apikey?id=46a45ce7-5d92-498a-a9cb-9654b1da3da1
+
+
+#### Revoking all API keys of a user
+
+API keys keep working until they expire or are revoked, even after the user loses access at the identity provider. Beginning with v2.1.24, an admin can revoke all API keys of a user with the following API command:
+
+    DELETE /zot/auth/apikey?username=$username
+
+_cURL command example:_
+
+    curl -u admin:password -X DELETE "http://localhost:8080/zot/auth/apikey?username=alice"
+
+- `username` is the identity the user authenticates with, as used in `accessControl`. For OpenID, this is usually the email address.
+- Only users matching `accessControl.adminPolicy`, including its conditions, can call this command. Other users receive `403`, and anonymous requests receive `401`. Without an `adminPolicy`, nobody can call it.
+- The keys stop working immediately. Other user data, such as stars and bookmarks, is kept. The user can still log in, if the identity provider allows it, and create new keys.
+- The request succeeds when the user has no API keys.
+- Combining `username` with `id`, or sending an empty or repeated `username`, returns `400`.
 
 
 #### Listing your current API keys

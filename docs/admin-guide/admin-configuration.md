@@ -384,10 +384,30 @@ The following table lists the configurable attributes of the `lint` extension.
 
 | Attribute  |Description  |
 |------------|-------------|
-| `enable`               | If this attribute is missing, incoming image linting is disabled by default. Linting can be enabled by including this attribute and setting it to `true`. |
+| `enable`               | Beginning with v2.1.24, linting is enabled when the `lint` section is present and this attribute is omitted, as for other extensions. Set it to `false` to disable linting. In earlier releases, a `lint` section without `enable` made image manifest pushes fail with `500`. |
 | `mandatoryAnnotations` | A list of annotations that are required to be present in the image being pushed to the repository.  |
+| `skipSyncedImages` | When `true`, only images that clients push are linted; images that the [sync](../articles/mirroring.md) extension copies from an upstream registry are stored without checks. The default is `false`. Available beginning with v2.1.24. |
 
-If the mandatory annotations option is configured when you push an image, linter will verify that the mandatory annotations list present in the configuration is also found in the manifest's annotations list. If any annotations are missing, the push is denied.
+If the mandatory annotations option is configured when you push an image, linter will verify that the mandatory annotations list present in the configuration is also found in the manifest's annotations list. An annotation is also accepted when it is set as a label in the image config. If any annotations are missing, the push is denied.
+
+By default, images copied by sync are linted too, so a pull-through cache cannot mirror third-party images that lack your required annotations. Set `skipSyncedImages` to keep enforcing annotations on your own pushes while mirroring upstream images:
+
+```json
+"extensions": {
+    "lint": {
+      "enable": true,
+      "mandatoryAnnotations": ["org.opencontainers.image.description"],
+      "skipSyncedImages": true
+    },
+    "sync": {
+      "enable": true,
+      "registries": [{
+        "urls": ["https://registry-1.docker.io"],
+        "onDemand": true
+      }]
+    }
+  }
+```
 
 
 <a name="compat_config"></a>

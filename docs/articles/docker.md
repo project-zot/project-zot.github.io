@@ -8,7 +8,7 @@ zot is a pure OCI-native registry built entirely on the [OCI Distribution Specif
 
 The steps below get you from zero to `docker pull` from a zot registry:
 
-1. **Deploy zot** — see [Installing zot on Bare Metal Linux](../install-guides/install-guide-linux.md) or [Installing zot with Kubernetes and Helm](../install-guides/install-guide-k8s.md).
+1. **Deploy zot** — see [Installing zot on Bare Metal Linux](../install-guides/install-guide-linux.md), [Installing zot with Kubernetes and Helm](../install-guides/install-guide-k8s.md), or [Installing zot with Docker or Podman Compose](../install-guides/install-guide-compose.md).
 2. **Enable TLS** — the Docker client requires HTTPS for any remote registry. See [HTTPS and TLS](#https-and-tls).
 3. **Enable Docker image format support** if you intend to push Docker-format images or use zot as a mirror for Docker Hub. See [Docker image format compatibility](#docker-image-format-compatibility-compat-mode).
 4. **Log in** — run `docker login <registry>`. See [Authentication](#authentication).

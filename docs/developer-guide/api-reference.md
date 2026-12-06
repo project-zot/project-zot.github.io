@@ -13,13 +13,14 @@ For instructions and examples of how to use the zot API, see [Using the zot API]
 
 ### DELETE `/zot/auth/apikey`
 
-Revokes one current user API key based on given key ID
+Revokes one API key of the current user, based on the given key ID. An admin can instead revoke all API keys of a user by passing `username`.
 
 *Parameters*
 
 |Name|In|Type|Required|Description|
 |---|---|---|---|---|
-|id|query|string|true|api token id (UUID)|
+|id|query|string|false|api token id (UUID). Required unless `username` is given.|
+|username|query|string|false|Revoke all API keys of this user. Admin only. Cannot be combined with `id`.|
 
 *Example responses*
 
@@ -36,6 +37,7 @@ Revokes one current user API key based on given key ID
 |200|[OK](https://tools.ietf.org/html/rfc7231#section-6.3.1)|ok|string|
 |400|[Bad Request](https://tools.ietf.org/html/rfc7231#section-6.5.1)|bad request|string|
 |401|[Unauthorized](https://tools.ietf.org/html/rfc7235#section-3.1)|unauthorized|string|
+|403|[Forbidden](https://tools.ietf.org/html/rfc7231#section-6.5.3)|forbidden (`username` given by a non-admin)|string|
 |500|[Internal Server Error](https://tools.ietf.org/html/rfc7231#section-6.6.1)|internal server error|string|
 
 This operation does not require authentication
@@ -100,6 +102,7 @@ Can create an api key for a logged in user, based on the provided label and scop
 |201|[Created](https://tools.ietf.org/html/rfc7231#section-6.3.2)|created|string|
 |400|[Bad Request](https://tools.ietf.org/html/rfc7231#section-6.5.1)|bad request|string|
 |401|[Unauthorized](https://tools.ietf.org/html/rfc7235#section-3.1)|unauthorized|string|
+|403|[Forbidden](https://tools.ietf.org/html/rfc7231#section-6.5.3)|forbidden (request authenticated with an API key)|string|
 |500|[Internal Server Error](https://tools.ietf.org/html/rfc7231#section-6.6.1)|internal server error|string|
 
 This operation does not require authentication
@@ -342,6 +345,70 @@ Get current server configuration
 |500|[Internal Server Error](https://tools.ietf.org/html/rfc7231#section-6.6.1)|internal server error".|string|
 
 This operation does not require authentication
+
+## `/v2/_zot/ext/mgmt/gc`
+
+These endpoints are available beginning with v2.1.24, when the `search` extension is enabled. Only users matching `accessControl.adminPolicy`, including its conditions, can use them. With authentication but without `accessControl`, no user is an admin. Without authentication, anyone can use them. See [Running garbage collection on demand](../articles/storage.md#running-garbage-collection-on-demand).
+
+### POST `/v2/_zot/ext/mgmt/gc`
+
+Starts garbage collection of a store, or of a single repository in it, before the next periodic run. The run is asynchronous; use `GET` to follow its progress.
+
+*Parameters*
+
+|Name|In|Type|Required|Description|
+|---|---|---|---|---|
+|store|query|string|true|`/` for the default store, otherwise a `subPaths` key|
+|repo|query|string|false|repository name|
+
+*Responses*
+
+|Status|Meaning|Description|Schema|
+|---|---|---|---|
+|202|[Accepted](https://tools.ietf.org/html/rfc7231#section-6.3.3)|GC started|string|
+|400|[Bad Request](https://tools.ietf.org/html/rfc7231#section-6.5.1)|missing `store`, or invalid `repo` name|string|
+|401|[Unauthorized](https://tools.ietf.org/html/rfc7235#section-3.1)|unauthorized|string|
+|403|[Forbidden](https://tools.ietf.org/html/rfc7231#section-6.5.3)|not an admin|string|
+|404|[Not Found](https://tools.ietf.org/html/rfc7231#section-6.5.4)|unknown store or repository, or GC disabled for the store|string|
+|409|[Conflict](https://tools.ietf.org/html/rfc7231#section-6.5.8)|GC of the store or repository is already running|string|
+|500|[Internal Server Error](https://tools.ietf.org/html/rfc7231#section-6.6.1)|storage error while looking up the repository|string|
+|503|[Service Unavailable](https://tools.ietf.org/html/rfc7231#section-6.6.4)|GC could not be scheduled; retry later|string|
+
+### GET `/v2/_zot/ext/mgmt/gc`
+
+Returns the status of the current or last run: of the store sweep without `repo`, or of the repository with `repo`. The store status also covers periodic sweeps.
+
+*Parameters*
+
+|Name|In|Type|Required|Description|
+|---|---|---|---|---|
+|store|query|string|true|`/` for the default store, otherwise a `subPaths` key|
+|repo|query|string|false|repository name|
+
+*Example responses*
+
+200 Response
+
+```json
+{
+  "running": false,
+  "startedAt": "2026-09-28T03:12:56.543226023Z",
+  "finishedAt": "2026-09-28T03:12:57.345123455Z"
+}
+```
+
+`error` is set to the last error if listing or collecting repositories failed.
+
+*Responses*
+
+|Status|Meaning|Description|Schema|
+|---|---|---|---|
+|200|[OK](https://tools.ietf.org/html/rfc7231#section-6.3.1)|OK|object|
+|400|[Bad Request](https://tools.ietf.org/html/rfc7231#section-6.5.1)|bad request|string|
+|401|[Unauthorized](https://tools.ietf.org/html/rfc7235#section-3.1)|unauthorized|string|
+|403|[Forbidden](https://tools.ietf.org/html/rfc7231#section-6.5.3)|not an admin|string|
+|404|[Not Found](https://tools.ietf.org/html/rfc7231#section-6.5.4)|unknown store, GC disabled for the store, or GC never requested for the repository|string|
+|500|[Internal Server Error](https://tools.ietf.org/html/rfc7231#section-6.6.1)|internal server error|string|
 
 ## `/v2/_zot/ext/notation`
 

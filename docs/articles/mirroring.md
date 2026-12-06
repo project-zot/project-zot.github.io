@@ -136,7 +136,15 @@ The following table lists the configurable attributes for the `sync` feature:
 </tr>
 <tr class="odd">
 <td style="text-align: left;"><p><strong>manifestCheckInterval</strong></p></td>
-<td style="text-align: left;"><p>For on-demand sync, the minimum interval between upstream manifest checks for a tag that is already cached locally. During this interval, zot serves the cached manifest without contacting the upstream registry. The default is <code>0s</code>, which checks upstream on every request. Digest-based requests are not affected.</p></td>
+<td style="text-align: left;"><p>For on-demand sync, the minimum interval between upstream manifest checks for a tag that is already cached locally. During this interval, zot serves the cached manifest without contacting the upstream registry. The default is <code>0s</code>, which checks upstream on every request. Beginning with v2.1.24, a negative value such as <code>-1</code> never checks a locally present tag upstream. Digest-based requests are not affected. See <a href="#never-checking-stored-tags-upstream">Never checking stored tags upstream</a>.</p></td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><p><strong>manifestCheckTimeout</strong></p></td>
+<td style="text-align: left;"><p>For on-demand sync, the maximum time the upstream registry has to accept the connection and answer the manifest request, retries included. When it expires, a locally present manifest is served. The default is <code>0</code>, which leaves the request bounded only by <strong>syncTimeout</strong>. Requires <strong>onDemand</strong>. Available beginning with v2.1.24. See <a href="#bounding-the-upstream-manifest-check">Bounding the upstream manifest check</a>.</p></td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><p><strong>exclude</strong></p></td>
+<td style="text-align: left;"><p>A list of <a href="https://en.wikipedia.org/wiki/Glob_(programming)">glob</a> patterns of local repository names that this registry never syncs, periodically or on demand. Exclusions win over <strong>content</strong> rules. Available beginning with v2.1.24. See <a href="#excluding-repositories-from-sync">Excluding repositories from sync</a>.</p></td>
 </tr>
 <tr class="even">
 <td style="text-align: left;"><p><strong>onDemandInBackground</strong></p></td>
@@ -250,7 +258,7 @@ error occurs during either an on-demand or periodic synchronization. If no value
 <li><p><code>false</code>: Retain the source prefix, append it to the destination path.</p></li>
 <li><p><code>true</code>: Remove the source prefix.</p>
 <div class="note">
-<p><strong>Note:</strong> If the source prefix was specified with meta-characters (such as <strong>**</strong>), only the prefix segments that precede the meta-characters are removed. Any remaining path segments are appended to the destination path.</p>
+<p><strong>Note:</strong> If the source prefix was specified with meta-characters (such as <strong>**</strong>), only the prefix segments that precede the meta-characters are removed. Any remaining path segments are appended to the destination path. Beginning with v2.1.24, only whole path segments are removed: with the prefix <code>repo1/repo*</code>, the repository <code>repo1/repo-a</code> is stored as <code>repo-a</code> under the destination, not <code>-a</code>.</p>
 </div></li>
 </ul></td>
 </tr>
@@ -315,6 +323,8 @@ Streaming is disabled by default. It requires `onDemand: true`, explicit HTTPS u
 
 zot returns the upstream manifest before completing the cache fill. The background download is pinned to that manifest's digest and source registry, so a moving tag cannot mix content from different images. Concurrent clients share in-flight downloads; a client disconnect ends only its subscription, not the background sync. Bytes reach clients before zot finishes digest verification, so use a trusted upstream and keep TLS verification enabled.
 
+Beginning with v2.1.24, when a client is waiting on a streamed blob whose download has not started, zot downloads that blob ahead of the other queued downloads, using a separate per-host request budget. Each blob is still downloaded from upstream only once.
+
 `maxConcurrentStreams` is a positive limit on distinct blobs, not clients or images. The default is 32, shared across all streaming registries; every streaming entry must specify the same effective value. Existing local blobs do not use stream slots. If streaming cannot be set up or the cap is reached, the request uses ordinary on-demand sync.
 
 For multi-architecture images, the index is synced normally; each requested platform manifest can then stream its own blobs. A failure during an active stream can interrupt the client transfer; fallback does not make an already-started response error-free.
@@ -352,6 +362,68 @@ The following example revalidates a cached tag at most once every five minutes a
 ```
 
 These limits are applied independently for each upstream host. When concurrent clients request the same uncached image, zot coalesces those requests into one sync operation.
+
+### Never checking stored tags upstream
+
+Beginning with v2.1.24, set `manifestCheckInterval` to a negative value, such as `-1`, to serve a locally present tag without contacting the upstream registry. Use this for release tags that are never pushed again, or when the upstream registry is often unreachable:
+
+```json
+{
+  "urls": ["https://registry-1.docker.io"],
+  "onDemand": true,
+  "manifestCheckInterval": -1
+}
+```
+
+- A locally present tag is served without an upstream check, even when it was copied into storage instead of synced, and after zot restarts.
+- A tag that is not present locally is still synced on demand.
+- A tag that is pushed again upstream is not updated locally.
+- With `content` rules, the setting applies only to the repositories that those rules match.
+
+### Bounding the upstream manifest check
+
+For an on-demand request for a tag, zot asks the upstream registry for the manifest, to check whether the tag moved, before it serves the locally stored manifest. When the upstream cannot be reached, for example because packets to it are dropped, that request fails only after the TCP connection timeout. Clients such as Docker often give up before zot falls back to the stored manifest.
+
+Beginning with v2.1.24, `manifestCheckTimeout` limits how long the upstream has to answer:
+
+```json
+{
+  "urls": ["https://registry-1.docker.io"],
+  "onDemand": true,
+  "manifestCheckTimeout": "10s",
+  "manifestCheckInterval": "5m"
+}
+```
+
+When the timeout expires, zot abandons the upstream request and handles it like any other failed upstream check: a locally present manifest is served, and a manifest that is not stored locally returns an error instead of a response that never arrives.
+
+- The default is `0`, which leaves the request bounded only by `syncTimeout`. A negative value is rejected.
+- It requires `onDemand`; periodic sync is not affected.
+- It covers the connection, the TLS handshake, and the manifest response, including retries set by `maxRetries`. It does not cover a request to a separate token server, or downloading the image after the manifest is received.
+- It applies to each upstream request separately. With several registries matching a repository, each registry that is tried gets the full timeout.
+- Choose a value well above the time the upstream normally takes to answer, or images that are not stored locally fail to sync.
+- A check that timed out is not recorded as successful, so the next request checks upstream again. Combine it with `manifestCheckInterval` to skip the check for recently checked tags.
+
+### Excluding repositories from sync
+
+The `content` rules list the repositories to sync. Beginning with v2.1.24, `exclude` lists repositories that a registry never syncs. Excluded repositories can be pushed to and pulled from zot like any repository that is not synced. Use this when the same zot is a pull-through cache and also the registry for your own images:
+
+```json
+{
+  "urls": ["https://registry-1.docker.io"],
+  "onDemand": true,
+  "exclude": ["mycompany/**", "internal/app"]
+}
+```
+
+In this example, requests for `mycompany/...` and `internal/app` are served from local storage only. A reference that is not stored locally returns `404` without contacting the upstream registry. Every other repository is still synced on demand.
+
+- Entries are glob patterns, using the same syntax as `content` prefixes. `mycompany/**` matches `mycompany` and every repository under it.
+- Patterns are matched against the local repository name, after `destination` and `stripPrefix` are applied.
+- Exclusions win over `content` rules: a repository that matches both is not synced.
+- Exclusions apply to periodic and on-demand sync, including `stream` and `onDemandInBackground`.
+- Exclusions apply only to the registry entry on which they are set. With several registries, set them on each registry from which a repository must not be synced.
+- Patterns that are not valid are rejected when the configuration is loaded.
 
 ## Configuring mirroring modes
 
