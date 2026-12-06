@@ -359,3 +359,7 @@ The trust extension functionality depends on a shared directory under the zot ro
 ## Registry sync
 
 The [sync](./mirroring.md) feature of zot, either on demand or periodic, is compatible with scale-out clustering. In this case, the repo names are hashed to a particular instance and only that instance will perform the sync.
+
+## Garbage collection
+
+Beginning with v2.1.24, garbage collection sweeps, and the retention policies they apply, follow the same ownership rule: each instance collects only the repositories that hash to it. Instances that share storage, such as one S3 bucket, no longer collect the same repository concurrently. See [Storage](./storage.md#configuring-garbage-collection).

@@ -1,5 +1,40 @@
 # What's New
 
+## [v2.1.24](https://github.com/project-zot/zot/releases/tag/v2.1.24)
+
+> :warning: **v2.1.x is entering maintenance**
+>
+> After v2.1.24, the v2.1.x line receives only important fixes, released from the [`support/v2.1.x`](https://github.com/project-zot/zot/tree/support/v2.1.x) branch. New development moves to the next release, which is expected to include [a redesigned global blob store](https://github.com/project-zot/zot/pull/4555). That change brings significant performance improvements and simpler code, but it can break existing deployments.
+>
+> The change migrates existing storage in place when zot starts, and running an earlier release against migrated storage is not supported. Because this is new code, back up your registry and follow [Upgrading zot safely](../articles/safe-upgrades.md) before upgrading to it.
+
+### Highlights
+
+- **API keys:** `apikeyMaxLifetime` caps key lifetime, admins can revoke all keys of a user, and API keys can no longer create API keys. See [Using the zot API](../developer-guide/api-user-guide.md#limiting-api-key-lifetime).
+- **Sync:** `exclude` skips selected repositories, `manifestCheckTimeout` bounds upstream manifest checks, a negative `manifestCheckInterval` never rechecks stored tags, and streamed blobs that clients wait on download first. See [Mirroring](../articles/mirroring.md#excluding-repositories-from-sync).
+- **Garbage collection:** admins can run GC on demand through `/v2/_zot/ext/mgmt/gc`, and scale-out members collect only the repositories they own. See [Storage](../articles/storage.md#running-garbage-collection-on-demand).
+- **Quotas:** `maxRepoBytes` is checked at blob upload and counts signatures and referrers; `maxRepos` also applies to blob uploads. See [Storage](../articles/storage.md#repository-quotas).
+- **Container images:** opt-in `nonroot` tags run as UID `65532`, and images use the Distroless CA bundle. See [Released images](releases.md#non-root-container-images) and the new [Docker or Podman Compose guide](../install-guides/install-guide-compose.md).
+- **Lint:** `skipSyncedImages` lets a pull-through cache mirror images that lack required annotations. See [Configuring zot](../admin-guide/admin-configuration.md#lint_config).
+- **Monitoring:** audit entries are always written, a new storage operation timing histogram is available, and `zxp` can authenticate to zot. See [Monitoring](../articles/monitoring.md).
+- **Authentication:** expired bearer tokens get an `invalid_token` challenge, anonymous token requests succeed when an anonymous policy exists, and UI logout clears cached Basic credentials. See [Authentication and authorization](../articles/authn-authz.md#anonymous-tokens).
+- **Performance:** `sendfile` for local blob downloads, single-request S3 writes for small files, and upload hashing without read-back.
+
+See also the new [Using zot for AI workloads](../articles/ai-workloads.md) article.
+
+### Reliability and Upgrade Notes
+
+- MetaDB, garbage collection, retention, and search pagination fixes improve consistency after storage errors and at startup.
+- **Upgrade impact:** bearer tokens verified with `cert` or `awsSecretsManager` require `exp` and an `aud` matching `service` or `audiences`. See [HTTP bearer authentication](../articles/authn-authz.md#http-bearer-authentication).
+- **Upgrade impact:** stored LDAP and OpenID/OIDC groups are ignored until each user logs in again. See [Group membership](../articles/authn-authz.md#group-membership-for-stored-identities).
+- **Upgrade impact:** manifests that misstate a stored blob's size are rejected.
+
+### Security Fixes
+
+Fixes cover conditional read policies in search, repository-name probing, credential and secret masking in logs, the upstream token proxy, and scale-out proxy error messages.
+
+See the [full changelog](https://github.com/project-zot/zot/compare/v2.1.23...v2.1.24) for all changes.
+
 ## [v2.1.23](https://github.com/project-zot/zot/releases/tag/v2.1.23)
 
 ### Highlights

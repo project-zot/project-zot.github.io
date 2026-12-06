@@ -106,6 +106,7 @@ nav:
   - Installation Guides:
     - Installing zot on Bare Metal Linux: install-guides/install-guide-linux.md
     - Installing zot with Kubernetes and Helm: install-guides/install-guide-k8s.md
+    - Installing zot with Docker or Podman Compose: install-guides/install-guide-compose.md
   - Administrator Guides:
     - Getting Started: admin-guide/admin-getting-started.md
     - Configuring zot: admin-guide/admin-configuration.md
@@ -121,9 +122,11 @@ nav:
     - Verifying Image Signatures: articles/verifying-signatures.md
     - Immutable Tags: articles/immutable-tags.md
     - Software Provenance Workflow Using OCI Artifacts: articles/workflow.md
+    - Using zot for AI Workloads: articles/ai-workloads.md
     - Security Posture: articles/security-posture.md
     - Storage Planning: articles/storage.md
     - Retention Policies: articles/retention.md
+    - Upgrading zot Safely: articles/safe-upgrades.md
     - Mirroring: articles/mirroring.md
     - Clustering: articles/clustering.md
     - Scale-out clustering: articles/scaleout.md

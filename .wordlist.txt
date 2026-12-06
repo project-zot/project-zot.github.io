@@ -1,5 +1,8 @@
 accesskey
 ACL
+agentregistry
+AgentRegistry
+AgentRegistry's
 AIX
 ARN
 allocs
@@ -78,6 +81,7 @@ crt
 cryptographic
 CSS
 Ctrl
+CUDA
 cURL
 CVE
 cve
@@ -123,6 +127,7 @@ EKS
 eMudhra
 emSign
 EOF
+eStargz
 ExpandedRepoInfo
 ExpandedRepoInfo
 ExtensionList
@@ -148,6 +153,7 @@ GCS
 gcr
 ghcr
 GiB
+GID
 GKE
 GitHub
 github
@@ -199,6 +205,7 @@ JWT
 JWKS
 JWTs
 json
+kagent
 keepTags
 keepUntagged
 KEP
@@ -211,6 +218,7 @@ kubectl
 kubelet
 Kubernetes
 kubernetes
+Kyverno
 LDAP
 ldap
 licensable
@@ -230,9 +238,11 @@ loglevel
 lookups
 MacOS
 manifestCheckInterval
+manifestCheckTimeout
 maxIdleConnsPerHost
 maxRetryDelay
 maxRetries
+MCP
 md
 MERCHANTABILITY
 MetaDB
@@ -263,6 +273,9 @@ notation
 npm
 NSS
 NodePort
+nydus
+Nydus
+nydusify
 OAuth
 objectacl
 OCI
@@ -306,6 +319,7 @@ pullable
 pulledWithin
 pullPolicy
 pushedWithin
+Quadlet
 Qualys
 rc
 README
@@ -346,6 +360,7 @@ scannable
 SDK
 secretkey
 Sectigo
+SELinux
 semver
 serviceAccount
 SHA
@@ -355,9 +370,14 @@ Sigstore
 skipverify
 skopeo
 SLI
+snapshotter
+snapshotters
+soci
+SOCI
 SRE
 SSL
 stacker
+stargz
 storageclass
 StrippedConfig
 stripPrefix
@@ -383,6 +403,7 @@ tlsVerify
 tmp
 toggleBookmark
 toggleStar
+tokenizers
 toolchain
 tooltips
 transactional
@@ -400,6 +421,7 @@ tunable
 twemoji
 UI
 ui
+UID
 UX
 unrecovered
 unreviewed

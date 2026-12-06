@@ -147,6 +147,25 @@ The zot project publishes OCI container images to GitHub Container Registry (ghc
     docker pull ghcr.io/project-zot/zot:latest
     docker pull ghcr.io/project-zot/zot-minimal:latest
 
+### Non-root container images
+
+Beginning with v2.1.24, the Linux `zot` and `zot-minimal` images are also published with opt-in tags that run as the Distroless `nonroot` user (UID and GID `65532`):
+
+| Image | Root tags (default) | Non-root tags |
+|-------|---------------------|---------------|
+| `ghcr.io/project-zot/zot` | `latest`, `<release>` | `nonroot`, `<release>-nonroot` |
+| `ghcr.io/project-zot/zot-minimal` | `latest`, `<release>` | `nonroot`, `<release>-nonroot` |
+
+For example:
+
+    docker pull ghcr.io/project-zot/zot:{{ git.tag }}-nonroot
+
+The existing tags are unchanged and still run as root, so existing deployments are not affected. The non-root images include an empty `/var/lib/registry` owned by UID `65532`. A new volume mounted there inherits that ownership, but an existing volume or a host directory must be writable by UID `65532`. Non-root images are not published for FreeBSD.
+
+See [Installing zot with Docker or Podman Compose](../install-guides/install-guide-compose.md) for a deployment example.
+
+Beginning with v2.1.24, released container images use the CA bundle shipped in the Distroless base image for outbound TLS. See [Outbound TLS trust](../articles/security-posture.md#outbound-tls-trust).
+
 > :pencil2: 
 > Container images are Linux-based (or FreeBSD-based). When running containers on MacOS, Docker/Podman runs Linux containers in a VM. The container runtime will automatically select the appropriate Linux architecture based on your Docker/Podman environment.
 

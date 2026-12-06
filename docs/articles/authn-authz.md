@@ -52,6 +52,8 @@ Configure bearer authentication in the zot configuration file as shown in this e
         "bearer": {
           "realm": "https://auth.myreg.io/auth/token",
           "service": "myauth",
+          "audiences": ["myauth"],
+          "issuer": "https://auth.myreg.io",
           "cert": "/etc/zot/auth.crt"
         }
       }
@@ -67,6 +69,19 @@ The following table lists the configurable attributes.
 | `cert`    | (Required for *traditional* JWT bearer verification unless `awsSecretsManager` or `oidc` is used.) Path to the public key or certificate used to verify tokens. Mutually exclusive with `awsSecretsManager`. Omit when using only [OIDC workload identity](#oidc-bearer-workload-identity). |
 | `awsSecretsManager` | (Required for *traditional* JWT bearer verification unless `cert` or `oidc` is used.) Load JWT verification keys from AWS Secrets Manager. Mutually exclusive with `cert`. See [Bearer authentication with AWS Secrets Manager](#bearer-authentication-with-aws-secrets-manager). Omit when using only OIDC workload identity. |
 | `oidc`    | (Optional) OIDC workload identity: validate Bearer tokens as OIDC ID tokens (e.g. Kubernetes ServiceAccount, GitHub Actions). No `cert` or `awsSecretsManager` needed when using only OIDC. See [OIDC Bearer (Workload Identity)](#oidc-bearer-workload-identity). |
+| `audiences` | (Optional) Accepted values of the `aud` claim of tokens verified with `cert` or `awsSecretsManager`. Defaults to `service`, plus `upstreamTokenEndpoint.service` when an upstream token endpoint is configured. |
+| `issuer`  | (Optional) Required value of the `iss` claim of tokens verified with `cert` or `awsSecretsManager`. When omitted, the issuer is not checked. |
+
+Beginning with v2.1.24, tokens verified with `cert` or `awsSecretsManager` must be issued for this registry, as the [distribution token specification](https://distribution.github.io/distribution/spec/auth/jwt/) requires:
+
+- The `aud` claim must name `service`, or a value listed in `audiences`. A token signed by the trusted key but issued for another service is rejected, so a token server that signs for several services with one key cannot replay a token from one of them here.
+- The `exp` claim is required.
+- When `issuer` is set, the `iss` claim must match it.
+
+> :warning:
+> **Upgrade impact:** if your token server issues an audience other than `service`, list it in `audiences` before upgrading, or its tokens are rejected.
+
+When a bearer token is expired, malformed, or not signed by a trusted key, zot returns `401` with a challenge that carries `error="invalid_token"`, as [RFC 6750](https://www.rfc-editor.org/rfc/rfc6750#section-3.1) specifies. Clients that receive this challenge request a new token, so a short-lived token that expires during a long push is refreshed instead of failing the operation.
 
 ### Combined authentication
 
@@ -104,6 +119,16 @@ When zot is the advertised token endpoint, it exchanges zot-issued API keys and 
 | `upstreamTokenEndpoint.service` | Service value sent to the external token endpoint. |
 
 zot-issued API keys, wrapped API-key tokens, workload OIDC tokens, and configured OpenID provider tokens are never forwarded to `upstreamTokenEndpoint`. When one of those credentials fails, zot rejects it and does not retry anonymously or proxy it upstream. A credential zot does not recognize is forwarded when `upstreamTokenEndpoint` is set.
+
+Beginning with v2.1.24, the token proxy also refuses a request that carries a zot credential in any header, query parameter, or form field. It rejects a request body that is not `application/x-www-form-urlencoded` with `415`, and does not pass cookies in either direction.
+
+#### Anonymous tokens
+
+When repositories mix anonymous and authenticated policies and bearer authentication is advertised, `GET /v2/` without a credential returns `401` with a Bearer challenge. Clients that follow the challenge then call `/zot/auth/token` without a credential.
+
+Beginning with v2.1.24, when at least one repository has an `anonymousPolicy` and `upstreamTokenEndpoint` is not set, that request returns a token that carries no identity. Requests that present this token are authorized only by `anonymousPolicy`, exactly as if no `Authorization` header were sent. An action outside that policy, such as a push, is challenged again so that the client can log in. Clients such as crane, Trivy, Kyverno, and Flux can therefore pull anonymously from these registries.
+
+A credential that fails verification is still rejected, and is not replaced with an anonymous token. When `upstreamTokenEndpoint` is set, a request without a credential is still forwarded there.
 
 Beginning with v2.1.23, traditional bearer tokens with empty or catalog-only `access` claims do not grant repository access through search or other non-catalog routes. Obtain a token with explicit repository grants for those operations; catalog permission alone is not repository read permission.
 
@@ -686,6 +711,12 @@ configuration file, as shown in the following example.
 
     zot watches this file and reloads accounts when it changes. Kubernetes Secret volumes update files by atomically replacing symlink targets; zot detects these replacements, so a Secret-mounted `htpasswd` file can be updated without restarting the pod.
 
+#### Browser sessions with htpasswd or LDAP
+
+Beginning with v2.1.24, zot never sends a `WWW-Authenticate: Basic` challenge to a browser, so the browser's native login prompt does not appear and the browser does not cache credentials. zot treats a request as coming from a browser when it carries the UI session header, carries Fetch Metadata (`Sec-Fetch-Mode`), or accepts `text/html`. Registry clients such as Docker, Podman, skopeo, and curl still receive Basic challenges.
+
+A successful same-origin logout also sends `Clear-Site-Data: "cookies"`, which clears cached HTTP credentials. After logging out of the UI, users can log in as a different account.
+
 ### Docker client compatibility
 
 With basic authentication enabled (htpasswd or LDAP), zot applies a Docker compatibility workaround on the `/v2/` “ping” endpoint:
@@ -961,6 +992,18 @@ The following example shows the zot configuration for these providers:
 Beginning with v2.1.23, OpenID Connect providers are initialized on the first login attempt, not at registry startup. If discovery is unreachable, that provider's login and callback endpoints return `503 Service Unavailable` and retry initialization on the next attempt; other authentication methods and registry operations remain available. ID-token verification uses the signing algorithms advertised in the provider's discovery document.
 
 OpenID sessions and their API keys also receive membership in every `accessControl.groups.<name>.users` list containing their username, in addition to provider-supplied groups. This allows local group policies, including administrator policies, to apply consistently.
+
+<a name="group-membership-for-stored-identities"></a>
+
+#### Group membership for stored identities
+
+Requests authenticated with an API key or a session cookie rely on user data stored in MetaDB. Beginning with v2.1.24, zot resolves their groups from two sources:
+
+- **Groups from `accessControl.groups`** are read from the current configuration on every request. Removing a user from such a group, or deleting the group, takes effect at once for existing API keys and sessions.
+- **Groups reported by LDAP or an OpenID/OIDC provider** are learned only when the user logs in. An API key keeps the provider groups of the user's last login until the user logs in again. Set `apikeyMaxLifetime` to limit how long a key can outlive a change made at the identity provider. See [Limiting API key lifetime](../developer-guide/api-user-guide.md#limiting-api-key-lifetime).
+
+> :warning:
+> **Upgrade impact:** earlier releases stored configuration and provider groups together. After upgrading to v2.1.24, the groups stored for a user are ignored, by both API keys and sessions, until the user logs in again. Groups from `accessControl.groups` still apply. Users who get access through LDAP or OpenID/OIDC groups must log in once after the upgrade to restore that access.
 
 #### Custom OpenID discovery URL
 

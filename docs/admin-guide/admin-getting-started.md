@@ -122,6 +122,9 @@ install a zot binary image, as in the following examples.
 
     podman run -p 5000:5000 ghcr.io/project-zot/zot-minimal:latest
 
+To keep the configuration and stored images across container restarts, see
+[Installing zot with Docker or Podman Compose](../install-guides/install-guide-compose.md).
+
 <details>
   <summary markdown="span">Click here to view an example of deploying using podman.</summary>
 

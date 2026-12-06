@@ -44,7 +44,7 @@ The levels are:<br />
 </tr>
 <tr class="odd">
 <td style="text-align: left;"><p><code>audit</code></p></td>
-<td style="text-align: left;"><p>(Optional) If a filesystem path is specified for audit logging, an audit log is enabled and will be stored at the specified path.</p></td>
+<td style="text-align: left;"><p>(Optional) If a filesystem path is specified for audit logging, an audit log is enabled and will be stored at the specified path. Beginning with v2.1.24, audit entries are always written, whatever <code>level</code> is set to.</p></td>
 </tr>
 </tbody>
 </table>
@@ -75,6 +75,15 @@ The following table lists the configurable attributes for metrics collection.
 | `enable`     | If this attribute is missing, metrics collection is enabled by default. Metrics collection can be disabled by setting this attribute to `false`. |
 | `prometheus` | Attributes under `prometheus` contain configuration settings for the Prometheus node exporter.                                                   |
 | `path`       | The server path on which metrics will be exposed. Must be a clean absolute path (starts with `/`). Reserved and unsafe broad paths such as `/` and `/v2` are rejected by config validation. |
+
+#### Storage operation timing
+
+Beginning with v2.1.24, the `zot_storage_operation_time_seconds` histogram shows where storage operations spend their time. Use it to tell whether a slow operation was waiting for the store lock, holding it, or waiting on the storage backend or cache. It has two labels:
+
+- `operation`: `CheckBlob`, `GetNextRepository`, or `CleanRepo`
+- `part`: `lockWait` and `lockHold` for every operation. A blob check also records `stat`, `cacheLookup`, `copy`, `cacheUpdate`, and `descriptorLookup`, each only when that step runs.
+
+Repository names and digests are not used as labels.
 
 ### Collecting metrics from a minimal zot image using a node exporter
 
@@ -113,6 +122,33 @@ The configuration file of zxp contains connection details for the zot server fro
     }
 }
 ```
+
+#### Scraping a zot server that requires authentication
+
+Beginning with v2.1.24, when the metrics endpoint of a minimal zot requires authentication, give `zxp` its own credentials with `credentialsFile` in the `Server` section:
+
+``` json
+"Server": {
+    "protocol": "https",
+    "host": "zot.example.com",
+    "port": "8080",
+    "credentialsFile": "/etc/zxp/credentials.json"
+}
+```
+
+The file holds the username and password that `zxp` sends with basic authentication:
+
+``` json
+{
+    "username": "metrics",
+    "password": "password"
+}
+```
+
+- When `accessControl` is configured, the user must be listed in `accessControl.metrics.users`. Without `accessControl`, any authenticated user can scrape.
+- The file is read when `zxp` starts; restart `zxp` after changing it. Make the file readable only by the user running `zxp`.
+- Use `https` unless zot and `zxp` run on the same host. `zxp` logs a warning when it sends credentials over plain `http`.
+- `zxp` serves the metrics it collects, including repository names, without authentication, so restrict access to its port.
 
 > :bulb:
 > The zxp module does not have Prometheus integration.
